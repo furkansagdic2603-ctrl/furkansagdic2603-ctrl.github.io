@@ -40,6 +40,22 @@ export function createAuth(config) {
       session = { access_token: data.access_token, refresh_token: data.refresh_token, expires_at: Date.now() + data.expires_in * 1000 };
       sessionStorage.setItem(authKey, JSON.stringify(session));
     },
+    // Sends the recovery mail; the answer is the same whether or not the address exists.
+    async requestRecovery(email) {
+      const redirect = encodeURIComponent(`${location.origin}/admin/`);
+      const res = await fetch(`${base}/auth/v1/recover?redirect_to=${redirect}`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim() }) });
+      if (res.status === 429) throw new Error('Çok sık denendi. Biraz bekleyip yeniden dene.');
+      if (!res.ok) throw new Error('Yenileme e-postası gönderilemedi.');
+    },
+    async setPassword(accessToken, password) {
+      const res = await fetch(`${base}/auth/v1/user`, { method: 'PUT', headers: { apikey: key, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+      if (res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || res.status === 403) throw new Error('Bağlantının süresi doldu. Yeni bir yenileme e-postası iste.');
+      if (data.error_code === 'same_password') throw new Error('Yeni şifre eskisinden farklı olmalı.');
+      if (data.error_code === 'weak_password') throw new Error('Şifre çok zayıf. Daha uzun ve karışık bir şifre seç.');
+      throw new Error('Şifre değiştirilemedi.');
+    },
     callAdmin,
   };
 }

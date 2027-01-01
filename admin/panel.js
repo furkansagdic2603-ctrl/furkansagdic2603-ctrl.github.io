@@ -5,7 +5,7 @@ function initDashboardStyle(){
  const apply=style=>{if(!['heritage','emerald','burgundy'].includes(style))style='heritage';welcome.dataset.dashboardStyle=style;welcome.querySelectorAll('[data-dashboard-theme]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dashboardTheme===style)));try{localStorage.setItem(DASHBOARD_STYLE_KEY,style)}catch{}};
  welcome.querySelectorAll('[data-dashboard-theme]').forEach(b=>b.addEventListener('click',()=>apply(b.dataset.dashboardTheme)));apply(current);
 }
-import { createAuth } from './modules/auth.js?v=20261005-widepdf';
+import { createAuth } from './modules/auth.js?v=20270101-recovery1';
 import { createCategories } from './modules/categories.js?v=20261003-booknotes3';
 import { createArticles } from './modules/articles.js?v=20261017-pastefix1';
 import { createComments } from './modules/comments.js';
@@ -125,7 +125,42 @@ $('logout').addEventListener('click', () => {
   auth.clear();
   $('admin-panel').hidden = true; $('admin-login').hidden = false;
 });
-if (auth.signedIn) initDashboardStyle();
-showPanel().catch(err => {
-  auth.clear(); $('login-feedback').textContent = err.message;
+$('forgot-password').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const email = $('login-form').elements.namedItem('email');
+  if (!email.value.trim() || !email.checkValidity()) { $('login-feedback').textContent = 'Önce e-posta adresini yaz.'; email.focus(); return; }
+  button.disabled = true;
+  try {
+    await auth.requestRecovery(email.value);
+    $('login-feedback').textContent = 'Bu adres kayıtlıysa şifre yenileme bağlantısı gönderildi. Gelen kutunu ve istenmeyen klasörünü kontrol et.';
+  } catch (err) { $('login-feedback').textContent = err.message; }
+  finally { button.disabled = false; }
 });
+// Recovery links return here with a short-lived token in the address fragment.
+const recovery = new URLSearchParams(location.hash.slice(1));
+const recoveryToken = recovery.get('type') === 'recovery' ? recovery.get('access_token') : null;
+const recoveryError = recovery.get('error') ? 'Bağlantı geçersiz veya süresi dolmuş. Yeni bir yenileme e-postası iste.' : '';
+if (recoveryToken || recoveryError) history.replaceState(null, '', location.pathname);
+$('recovery-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button');
+  const first = form.elements.namedItem('new-password').value;
+  if (first !== form.elements.namedItem('confirm-password').value) { $('recovery-feedback').textContent = 'Şifreler aynı değil.'; return; }
+  button.disabled = true;
+  try {
+    await auth.setPassword(recoveryToken, first);
+    form.reset(); form.hidden = true; $('login-form').hidden = false;
+    $('login-feedback').textContent = 'Şifren değişti. Yeni şifrenle giriş yap.';
+  } catch (err) { $('recovery-feedback').textContent = err.message; }
+  finally { button.disabled = false; }
+});
+if (recoveryToken) {
+  auth.clear();
+  $('login-form').hidden = true; $('recovery-form').hidden = false;
+} else {
+  if (auth.signedIn) initDashboardStyle();
+  showPanel().catch(err => {
+    auth.clear(); $('login-feedback').textContent = recoveryError || err.message;
+  });
+}
